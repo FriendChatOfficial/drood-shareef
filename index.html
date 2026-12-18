@@ -52,6 +52,15 @@
   .tohfa { font-size: 20px; font-weight: 600; margin: 8px 10px 6px; line-height: 1.4; overflow-wrap: break-word; }
   body.open .tohfa { display: none; }
 
+  /* Live user count — sab users ko nazar aata hai, password ke baghair */
+  .live-pill {
+    display: inline-block; margin: 8px auto 4px; padding: 8px 16px; border-radius: 999px;
+    background: #064e3b; color: #fff; border: 1.5px solid #f5c542;
+    font-size: 15px; font-weight: 700; line-height: 1.35; max-width: 94vw;
+  }
+  .live-pill .live-num { color: #f5c542; font-weight: 900; }
+  .live-pill.hidden { display: none; }
+
   /* Greeting: Urdu Ramzan Mubarak, phir sender ka naam, phir neeche box */
   .greeting { display: none; margin-top: 2px; }
   body.open .greeting { display: block; animation: fadeUp .9s ease both; }
@@ -208,6 +217,7 @@
   <section class="stage">
     <div class="lanterns" aria-hidden="true"><span class="lantern">🏮</span><span class="lantern">🏮</span></div>
     <div class="tohfa" id="tohfaText">Aap ke liye aik khaas tohfa hai</div>
+    <div><span class="live-pill" id="livePill">👥 Ab tak <span class="live-num" id="liveCount">…</span> useron ne ye link khola hai</span></div>
 
     <div class="greeting" id="greeting">
       <div class="moon" aria-hidden="true">🌙</div>
@@ -326,24 +336,52 @@
     });
   }
 
-  /* Fire-and-forget: counter fail ho to page/WhatsApp kabhi na ruke */
+  /* Fire-and-forget: counter fail ho to page/WhatsApp kabhi na ruke.
+     Promise nayi value deta hai (fail par null) taake live pill update ho sake. */
   function incrementCounter(doc) {
     try {
-      fsReadCount(doc).then(function (current) {
-        return fsWriteCount(doc, current === null ? 1 : current + 1);
-      }).catch(function () {});
-    } catch (e) {}
+      return fsReadCount(doc).then(function (current) {
+        var next = current === null ? 1 : current + 1;
+        return fsWriteCount(doc, next).then(function () { return next; });
+      }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
   }
 
-  /* Link open count — aik tab session mein sirf aik dafa */
-  try {
-    if (!sessionStorage.getItem("droodCounted")) {
-      sessionStorage.setItem("droodCounted", "1");
-      incrementCounter("droodMain");
+  /* Live user count pill — sab ko nazar aata hai, har 15 second mein fresh */
+  var livePill = document.getElementById("livePill");
+  var liveCountEl = document.getElementById("liveCount");
+  var liveLoaded = false;
+  function showLiveCount(n) {
+    if (n === null || n === undefined || isNaN(n)) {
+      if (!liveLoaded) livePill.classList.add("hidden");
+      return;
     }
-  } catch (e) {
-    incrementCounter("droodMain");
+    liveLoaded = true;
+    livePill.classList.remove("hidden");
+    liveCountEl.textContent = String(n);
   }
+  function refreshLiveCount() {
+    try {
+      fsReadCount("droodMain").then(function (n) {
+        showLiveCount(n === null ? 0 : n);
+      }).catch(function () { showLiveCount(null); });
+    } catch (e) { showLiveCount(null); }
+  }
+
+  /* Link open count — aik tab session mein sirf aik dafa, phir live pill */
+  var droodCounted = false;
+  try {
+    droodCounted = !!sessionStorage.getItem("droodCounted");
+    if (!droodCounted) sessionStorage.setItem("droodCounted", "1");
+  } catch (e) {}
+  if (!droodCounted) {
+    incrementCounter("droodMain").then(function (n) {
+      if (n === null) refreshLiveCount(); else showLiveCount(n);
+    });
+  } else {
+    refreshLiveCount();
+  }
+  setInterval(refreshLiveCount, 15000);
 
   function buildShareLink(name) {
     var clean = (name || "").trim();
